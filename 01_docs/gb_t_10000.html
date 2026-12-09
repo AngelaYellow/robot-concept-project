@@ -1,0 +1,1124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>下肢外骨骼折叠尺寸与运动学实时计算器（基于 GB/T 10000 人体数据）</title>
+<style>
+  :root {
+    --bg: #f4f7fa;
+    --panel: #ffffff;
+    --border: #d8e1eb;
+    --text: #162231;
+    --muted: #5a6b7e;
+    --primary: #1a66d6;
+    --primary-soft: #e8f1fd;
+    --ok: #15803d;
+    --ok-soft: #e6f6ec;
+    --warn: #b45309;
+    --warn-soft: #fef3c7;
+    --danger: #dc2626;
+    --danger-soft: #fee2e2;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* 顶部栏 */
+  header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    z-index: 10;
+    flex-shrink: 0;
+  }
+  .title-block h1 {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--text);
+  }
+  .title-block p {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .seg-group {
+    display: inline-flex;
+    background: #edf2f7;
+    padding: 3px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+  }
+  .seg-btn {
+    border: none;
+    background: transparent;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .seg-btn.active {
+    background: var(--panel);
+    color: var(--primary);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+  }
+  .seg-btn.active.danger-mode {
+    color: var(--danger);
+  }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .btn:hover { background: #f0f4f8; border-color: #b8c7d9; }
+  .btn.active {
+    background: var(--primary);
+    color: #fff;
+    border-color: var(--primary);
+  }
+  .btn-play {
+    background: #162231;
+    color: #fff;
+    border-color: #162231;
+  }
+  .btn-play:hover { background: #26384f; }
+  .btn-play.playing {
+    background: var(--danger);
+    border-color: var(--danger);
+  }
+
+  /* 主体双栏 */
+  main {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .canvas-col {
+    flex: 0 0 60%;
+    display: flex;
+    flex-direction: column;
+    background: #f9fbfd;
+    border-right: 1px solid var(--border);
+    position: relative;
+    min-width: 0;
+  }
+  .canvas-topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 14px;
+    background: rgba(255,255,255,0.88);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .check-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    align-items: center;
+  }
+  .check-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    color: var(--text);
+    font-weight: 500;
+    user-select: none;
+  }
+  .legend {
+    display: flex;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 4px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+  .svg-wrap {
+    flex: 1;
+    position: relative;
+    min-height: 360px;
+    overflow: hidden;
+  }
+  svg#cadSvg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    user-select: none;
+  }
+
+  /* 右侧参数与公式推导面板 */
+  .side-col {
+    flex: 0 0 40%;
+    overflow-y: auto;
+    padding: 14px 16px 28px;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  }
+  .card-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .preset-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .preset-btn {
+    flex: 1 1 auto;
+    min-width: 78px;
+    padding: 5px 6px;
+    font-size: 11px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: #f8fafc;
+    color: var(--text);
+    border-radius: 6px;
+    cursor: pointer;
+    text-align: center;
+  }
+  .preset-btn.active {
+    background: var(--primary-soft);
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+
+  .slider-row {
+    display: grid;
+    grid-template-columns: 128px 1fr 64px;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 7px;
+    font-size: 12px;
+  }
+  .slider-row:last-child { margin-bottom: 0; }
+  .slider-row label { color: var(--muted); font-weight: 500; }
+  .slider-row input[type="range"] {
+    width: 100%;
+    accent-color: var(--primary);
+    cursor: pointer;
+  }
+  .slider-val {
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: 12px;
+    text-align: right;
+    color: var(--text);
+  }
+
+  .gb-chips {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--border);
+    font-size: 11.5px;
+  }
+  .gb-chip {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 5px 8px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .gb-chip strong { font-family: var(--mono); color: var(--primary); }
+
+  /* 4 个核心仪表卡片 */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .kpi {
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 11px;
+  }
+  .kpi-label { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .kpi-val {
+    font-family: var(--mono);
+    font-size: 20px;
+    font-weight: 800;
+    margin: 3px 0;
+    color: var(--text);
+  }
+  .kpi-status {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: 4px;
+    display: inline-block;
+  }
+  .st-ok { background: var(--ok-soft); color: var(--ok); }
+  .st-warn { background: var(--warn-soft); color: var(--warn); }
+  .st-danger { background: var(--danger-soft); color: var(--danger); }
+
+  /* 公式推导卡 */
+  .formula-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .formula-item {
+    background: #f8fafc;
+    border-left: 3px solid var(--primary);
+    border-radius: 0 6px 6px 0;
+    padding: 7px 10px;
+    font-size: 11.5px;
+    line-height: 1.55;
+  }
+  .formula-item.f-danger { border-left-color: var(--danger); background: #fff5f5; }
+  .formula-item.f-ok { border-left-color: var(--ok); }
+  .f-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 2px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .tag {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .tag-gb { background: #e0e7ff; color: #3730a3; }
+  .tag-struct { background: #f1f5f9; color: #334155; }
+  .tag-calc { background: #dcfce7; color: #166534; }
+  .f-math {
+    font-family: var(--mono);
+    color: #1e293b;
+    word-break: break-all;
+  }
+
+  /* 闪烁警示动画 */
+  @keyframes clashPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(1.18); }
+  }
+  .clash-burst {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: clashPulse 0.7s infinite ease-in-out;
+  }
+
+  /* 移动端响应式 */
+  @media (max-width: 960px) {
+    body { height: auto; overflow: auto; }
+    main { flex-direction: column; overflow: visible; }
+    .canvas-col { flex: none; width: 100%; border-right: none; border-bottom: 1px solid var(--border); }
+    .svg-wrap { height: 480px; }
+    .side-col { flex: none; width: 100%; overflow: visible; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="title-block">
+    <h1>下肢外骨骼折叠尺寸与运动学实时计算器（基于 GB/T 10000 人体数据）</h1>
+    <p>2D 正交工程蓝图 · 0°~140° 生理屈伸安全区 · 护套干涉解析与床边包络校验</p>
+  </div>
+  <div class="toolbar">
+    <div class="seg-group" role="group" aria-label="护套模式">
+      <button id="modeOpen" class="seg-btn active">开放式 C 型软槽（优化版）</button>
+      <button id="modeRigid" class="seg-btn">刚性闭合圆筒（参考图干涉对比）</button>
+    </div>
+    <button class="btn pose-btn" data-pose="stand">站立 0°</button>
+    <button class="btn pose-btn" data-pose="wait">展开迎候 20°</button>
+    <button class="btn pose-btn" data-pose="sit">坐姿贴腿 90°</button>
+    <button class="btn pose-btn active" data-pose="fold">Z字极限折叠 140°</button>
+    <button id="btnPlay" class="btn btn-play">▶ 播放完整折叠循环</button>
+  </div>
+</header>
+
+<main>
+  <!-- 左侧 2D 正交工程蓝图画布 -->
+  <section class="canvas-col">
+    <div class="canvas-topbar">
+      <div class="check-group">
+        <label class="check-label"><input type="checkbox" id="chkHuman" checked> 显示人体坐姿轮廓参考</label>
+        <label class="check-label"><input type="checkbox" id="chkTorque" checked> 显示倾覆力矩实时校验</label>
+        <label class="check-label"><input type="checkbox" id="chkLinkZ" checked> 髋膝联动 Z 字收纳</label>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:#16a34a"></i>0°~140° 生理安全区</span>
+        <span><i class="dot" style="background:#dc2626"></i>0° 反折硬限位禁区</span>
+        <span><i class="dot" style="background:#1a66d6"></i>外骨骼连杆与包络</span>
+      </div>
+    </div>
+    <div class="svg-wrap">
+      <svg id="cadSvg" viewBox="0 0 860 660" preserveAspectRatio="xMidYMid meet"></svg>
+    </div>
+  </section>
+
+  <!-- 右侧参数与公式推导面板 -->
+  <aside class="side-col">
+
+    <!-- 1. 核心计算结果仪表卡片 -->
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-label">折叠高度极限 H_fold</div>
+        <div class="kpi-val" id="kpiHeight">-- mm</div>
+        <div class="kpi-status st-ok" id="kpiHeightSt">--</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">前后进深极限 D_fold</div>
+        <div class="kpi-val" id="kpiDepth">-- mm</div>
+        <div class="kpi-status st-ok" id="kpiDepthSt">--</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">杆间夹角 α / 干涉角 θ_clash</div>
+        <div class="kpi-val" id="kpiAngle">--°</div>
+        <div class="kpi-status st-ok" id="kpiAngleSt">--</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">髋电机离底托间隙 h_clear</div>
+        <div class="kpi-val" id="kpiClear">-- mm</div>
+        <div class="kpi-status st-ok" id="kpiClearSt">--</div>
+      </div>
+    </div>
+
+    <!-- 2. 手动姿态控制 -->
+    <div class="card">
+      <div class="card-title">
+        <span>运动学姿态控制</span>
+        <span style="font-size:11px;color:var(--muted);font-weight:500;">膝轴机械硬限位：0° ~ 140°</span>
+      </div>
+      <div class="slider-row">
+        <label for="slKnee">膝关节屈曲角 θ_knee</label>
+        <input type="range" id="slKnee" min="0" max="140" step="0.5" value="140">
+        <span class="slider-val" id="valKnee">140.0°</span>
+      </div>
+      <div class="slider-row">
+        <label for="slHip">髋关节屈曲角 θ_hip</label>
+        <input type="range" id="slHip" min="0" max="130" step="0.5" value="125">
+        <span class="slider-val" id="valHip">125.0°</span>
+      </div>
+    </div>
+
+    <!-- 3. 人体身高与 GB/T 10000 百分位预设 -->
+    <div class="card">
+      <div class="card-title">
+        <span>GB/T 10000 中国成年人人体数据</span>
+        <span class="tag tag-gb">国标/生物力学</span>
+      </div>
+      <div class="preset-row" id="presetRow">
+        <button class="preset-btn" data-h="1490">女 P5<br>1490mm</button>
+        <button class="preset-btn" data-h="1580">女 P50<br>1580mm</button>
+        <button class="preset-btn active" data-h="1650">中老年均值<br>1650mm</button>
+        <button class="preset-btn" data-h="1697">男 P50<br>1697mm</button>
+        <button class="preset-btn" data-h="1800">男 P95<br>1800mm</button>
+      </div>
+      <div class="slider-row">
+        <label for="slH">目标身高 H</label>
+        <input type="range" id="slH" min="1450" max="1850" step="1" value="1650">
+        <span class="slider-val" id="valH">1650 mm</span>
+      </div>
+      <div class="gb-chips">
+        <div class="gb-chip"><span>大转子高 H_hip (0.515H)</span><strong id="gbHip">--</strong></div>
+        <div class="gb-chip"><span>膝关节高 H_knee (0.268H)</span><strong id="gbKnee">--</strong></div>
+        <div class="gb-chip"><span>外踝高 H_ankle (0.043H)</span><strong id="gbAnkle">--</strong></div>
+        <div class="gb-chip"><span>大腿杆长 L_thigh (0.247H)</span><strong id="gbThigh">--</strong></div>
+        <div class="gb-chip" style="grid-column:span 2;"><span>小腿杆长 L_shin (H_knee - H_ankle = 0.225H)</span><strong id="gbShin">--</strong></div>
+      </div>
+    </div>
+
+    <!-- 4. 结构与护套微调参数 -->
+    <div class="card">
+      <div class="card-title">
+        <span>结构与护套几何参数</span>
+        <span class="tag tag-struct">结构取值</span>
+      </div>
+      <div class="slider-row">
+        <label for="slDock">底托厚度 h_dock</label>
+        <input type="range" id="slDock" min="20" max="60" step="1" value="30">
+        <span class="slider-val" id="valDock">30 mm</span>
+      </div>
+      <div class="slider-row">
+        <label for="slRm">扁平电机半径 R_m</label>
+        <input type="range" id="slRm" min="35" max="60" step="1" value="45">
+        <span class="slider-val" id="valRm">45 mm</span>
+      </div>
+      <div class="slider-row">
+        <label for="slRt">大腿护套内凸 r_t</label>
+        <input type="range" id="slRt" min="10" max="115" step="1" value="18">
+        <span class="slider-val" id="valRt">18 mm</span>
+      </div>
+      <div class="slider-row">
+        <label for="slRs">小腿护套内凸 r_s</label>
+        <input type="range" id="slRs" min="10" max="90" step="1" value="18">
+        <span class="slider-val" id="valRs">18 mm</span>
+      </div>
+      <div class="slider-row">
+        <label for="slDcuff">护套距膝中心 d_cuff</label>
+        <input type="range" id="slDcuff" min="110" max="240" step="2" value="160">
+        <span class="slider-val" id="valDcuff">160 mm</span>
+      </div>
+    </div>
+
+    <!-- 5. 实时代入数值的公式推导卡 -->
+    <div class="card">
+      <div class="card-title">
+        <span>实时公式推导与物理口径</span>
+        <span class="tag tag-calc">实时推导</span>
+      </div>
+      <div class="formula-list" id="formulaList"></div>
+    </div>
+
+  </aside>
+</main>
+
+<script>
+(() => {
+  // ===== 状态模型 =====
+  const state = {
+    H: 1650,          // 身高 mm
+    h_dock: 30,       // 底托厚度 mm
+    D_dock: 400,      // 方案 B 配重底盘前后宽 mm
+    R_m: 45,          // 扁平电机半径 mm
+    L_waist: 160,     // 腰部支杆长度 mm
+    r_t: 18,          // 大腿护套内侧凸出厚度 mm
+    r_s: 18,          // 小腿护套内侧凸出厚度 mm
+    d_cuff: 160,      // 护套中心距膝中心距离 mm
+    cuffLen: 96,      // 护套沿杆长度 mm
+    mode: 'open',     // 'open' | 'rigid'
+    theta_knee: 140,  // 膝屈曲角 0~140°
+    theta_hip: 125,   // 髋屈曲角 0~130°
+    linkZ: true,      // 髋膝联动 Z 字收纳
+    showHuman: true,
+    showTorque: true,
+    playing: false,
+    animId: null,
+    tween: null
+  };
+
+  // ===== DOM 引用 =====
+  const $ = id => document.getElementById(id);
+  const svg = $('cadSvg');
+  const slKnee = $('slKnee'), slHip = $('slHip'), slH = $('slH');
+  const slDock = $('slDock'), slRm = $('slRm'), slRt = $('slRt'), slRs = $('slRs'), slDcuff = $('slDcuff');
+
+  const DEG = Math.PI / 180;
+  const RAD = 180 / Math.PI;
+
+  // ===== 核心物理与运动学计算 =====
+  function compute() {
+    const H = state.H;
+    const H_hip = 0.515 * H;
+    const H_knee = 0.268 * H;
+    const H_ankle = 0.043 * H;
+    const L_thigh = H_hip - H_knee;    // 0.247 H
+    const L_shin = H_knee - H_ankle;   // 0.225 H
+
+    // 护套干涉角精确解析解: d_cuff * sin(alpha) - r_t * cos(alpha) = r_s
+    const d = state.d_cuff;
+    const rt = state.r_t;
+    const rs = state.r_s;
+    const R_aux = Math.hypot(d, rt);
+    let alpha_clash = null;
+    let theta_clash = 180; // 默认无干涉
+    if (rs < R_aux) {
+      alpha_clash = (Math.asin(rs / R_aux) + Math.atan2(rt, d)) * RAD;
+      theta_clash = 180 - alpha_clash;
+    }
+
+    // 实际允许的膝关节角度（刚性闭合圆筒模式在碰撞角处卡死）
+    const isClashed = (state.mode === 'rigid') && (state.theta_knee >= theta_clash);
+    const theta_eff = isClashed ? Math.min(state.theta_knee, theta_clash) : state.theta_knee;
+    const alpha = 180 - theta_eff;
+
+    // 髋关节角度
+    let hip_eff = state.theta_hip;
+    if (state.linkZ) {
+      // 0°->0°, 20°->20°, 90°->90°, 140°->125°
+      if (theta_eff <= 90) hip_eff = theta_eff;
+      else hip_eff = 90 + (theta_eff - 90) * (35 / 50);
+    }
+
+    // 物理坐标（mm）：地面 y=0，底托表面 y=h_dock，膝心 x=0
+    const yK = state.h_dock + H_knee;
+    const K = { x: 0, y: yK };
+    const A_base = { x: 0, y: state.h_dock };
+    const A_ankle = { x: 0, y: state.h_dock + H_ankle };
+
+    // 大腿方向（膝->髋）：ux = -sin(theta), uy = cos(theta)
+    const radK = theta_eff * DEG;
+    const ux = -Math.sin(radK);
+    const uy = Math.cos(radK);
+    const Hip = {
+      x: K.x + L_thigh * ux,
+      y: K.y + L_thigh * uy
+    };
+
+    // 腰杆方向：angle_waist = 90° + theta_knee - theta_hip
+    const angW = (90 + theta_eff - hip_eff) * DEG;
+    const wx = Math.cos(angW);
+    const wy = Math.sin(angW);
+    const WaistTop = {
+      x: Hip.x + state.L_waist * wx,
+      y: Hip.y + state.L_waist * wy
+    };
+
+    // 大腿护套几何（中心距膝 d_cuff）
+    // 指向膝窝内侧（+x 方向）法向量：nx = cos(alpha), ny = -sin(alpha)
+    const radA = alpha * DEG;
+    const nx = Math.cos(radA);
+    const ny = -Math.sin(radA);
+    const tCenter = { x: K.x + d * ux, y: K.y + d * uy };
+    const tOuter = 26; // 外侧结构壳厚
+    const halfL = state.cuffLen / 2;
+    const tPoly = [
+      { x: tCenter.x - halfL * ux + rt * nx,     y: tCenter.y - halfL * uy + rt * ny },
+      { x: tCenter.x + halfL * ux + rt * nx,     y: tCenter.y + halfL * uy + rt * ny },
+      { x: tCenter.x + halfL * ux - tOuter * nx, y: tCenter.y + halfL * uy - tOuter * ny },
+      { x: tCenter.x - halfL * ux - tOuter * nx, y: tCenter.y - halfL * uy - tOuter * ny }
+    ];
+
+    // 小腿护套几何（中心距膝 d_cuff 向下）
+    const sCenter = { x: 0, y: Math.max(state.h_dock + 40, K.y - d) };
+    const sOuter = 36; // 前侧小腿软托与壳厚
+    const sPoly = [
+      { x: -rs,    y: sCenter.y + halfL },
+      { x: sOuter, y: sCenter.y + halfL },
+      { x: sOuter, y: sCenter.y - halfL },
+      { x: -rs,    y: sCenter.y - halfL }
+    ];
+
+    // 碰撞点坐标
+    const clashPt = {
+      x: -rs,
+      y: tCenter.y + rt * ny
+    };
+
+    // 精确外包络计算（不计底座本身，仅算外骨骼本体包络）
+    const ptsX = [
+      K.x - state.R_m, K.x + state.R_m,
+      Hip.x - state.R_m, Hip.x + state.R_m,
+      WaistTop.x - 28, WaistTop.x + 28,
+      ...tPoly.map(p => p.x),
+      ...sPoly.map(p => p.x)
+    ];
+    const ptsY = [
+      0,
+      K.y + state.R_m,
+      Hip.y + state.R_m, Hip.y - state.R_m,
+      WaistTop.y + 24, WaistTop.y - 24,
+      ...tPoly.map(p => p.y),
+      ...sPoly.map(p => p.y)
+    ];
+
+    const xMin = Math.min(...ptsX);
+    const xMax = Math.max(...ptsX);
+    const yMax = Math.max(...ptsY);
+    const H_fold = yMax;
+    const D_fold = xMax - xMin;
+    const delta_y = L_thigh * Math.cos(radA);
+    const delta_x = L_thigh * Math.sin(radA);
+    const h_clear = (Hip.y - state.R_m) - state.h_dock;
+
+    // 倾覆力矩实时校验（空载展开经过 90° 水平位最不利）
+    const m_upper = 1.8; // kg
+    const L_cg = 0.30;   // m
+    const tau_tip = Math.abs(m_upper * 9.8 * L_cg * Math.sin(radK));
+    const tau_resist = 5.0 * 9.8 * 0.18; // 5kg 配重，力臂 0.18m => 8.82 N·m
+
+    return {
+      H, H_hip, H_knee, H_ankle, L_thigh, L_shin,
+      theta_eff, hip_eff, alpha, alpha_clash, theta_clash, isClashed,
+      K, A_base, A_ankle, Hip, WaistTop,
+      tPoly, sPoly, clashPt,
+      xMin, xMax, yMax, H_fold, D_fold, delta_y, delta_x, h_clear,
+      tau_tip, tau_resist
+    };
+  }
+
+  // ===== SVG 坐标映射（等比例正交） =====
+  // 画布 860x660，物理原点 (0,0) 映射到 SVG (520, 585)，比例 0.50 px/mm
+  const SCALE = 0.48;
+  const OX = 540;
+  const OY = 585;
+  const sx = x => OX + x * SCALE;
+  const sy = y => OY - y * SCALE;
+
+  function el(tag, attrs = {}, text = '') {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    if (text) node.textContent = text;
+    return node;
+  }
+
+  function renderSVG(d) {
+    svg.innerHTML = '';
+
+    // 1. 工程坐标网格（每 50mm 细线，每 200mm 主线）
+    const gGrid = el('g', { opacity: '0.75' });
+    for (let x = -1000; x <= 600; x += 50) {
+      const major = x % 200 === 0;
+      gGrid.appendChild(el('line', {
+        x1: sx(x), y1: 10, x2: sx(x), y2: 650,
+        stroke: major ? '#d2dce6' : '#eaeff5',
+        'stroke-width': major ? 1 : 0.7
+      }));
+    }
+    for (let y = 0; y <= 1200; y += 50) {
+      const major = y % 200 === 0;
+      gGrid.appendChild(el('line', {
+        x1: 10, y1: sy(y), x2: 850, y2: sy(y),
+        stroke: major ? '#d2dce6' : '#eaeff5',
+        'stroke-width': major ? 1 : 0.7
+      }));
+      if (major && y > 0 && y <= 1000) {
+        gGrid.appendChild(el('text', {
+          x: 844, y: sy(y) - 3, 'text-anchor': 'end',
+          fill: '#94a3b8', 'font-size': 10, 'font-family': 'var(--mono)'
+        }, `${y}mm`));
+      }
+    }
+    svg.appendChild(gGrid);
+
+    // 2. 地面基准线 y=0 与 450mm 适老床沿参考线
+    svg.appendChild(el('line', { x1: 15, y1: sy(0), x2: 845, y2: sy(0), stroke: '#334155', 'stroke-width': 2 }));
+    svg.appendChild(el('text', { x: 842, y: sy(0) + 15, 'text-anchor': 'end', fill: '#475569', 'font-size': 11, 'font-weight': 600 }, '地面基准 y = 0 mm'));
+
+    // 床沿 450mm 虚线（左侧）
+    svg.appendChild(el('rect', {
+      x: 20, y: sy(450), width: sx(-310) - 20, height: sy(0) - sy(450),
+      fill: '#e2e8f0', opacity: '0.32'
+    }));
+    svg.appendChild(el('line', {
+      x1: 20, y1: sy(450), x2: sx(160), y2: sy(450),
+      stroke: '#64748b', 'stroke-width': 1.2, 'stroke-dasharray': '6 4'
+    }));
+    svg.appendChild(el('text', {
+      x: 26, y: sy(450) - 6, fill: '#475569', 'font-size': 11, 'font-weight': 700
+    }, '适老床沿基准高 450 mm'));
+
+    // 3. 方案 B 宽底盘（高 h_dock，宽 400mm，居中偏左覆盖折叠投影：x 从 -290 到 +110）
+    const dockLeft = -290, dockRight = 110;
+    svg.appendChild(el('rect', {
+      x: sx(dockLeft), y: sy(state.h_dock),
+      width: (dockRight - dockLeft) * SCALE, height: state.h_dock * SCALE,
+      rx: 4, fill: '#cbd5e1', stroke: '#475569', 'stroke-width': 1.5
+    }));
+    svg.appendChild(el('text', {
+      x: sx((dockLeft + dockRight) / 2), y: sy(0) + 16,
+      'text-anchor': 'middle', fill: '#334155', 'font-size': 11, 'font-weight': 600
+    }, `方案 B 配重底盘（宽 ${state.D_dock}mm · 5kg）`));
+
+    // 4. 人体坐姿轮廓参考（可选）
+    if (state.showHuman) {
+      const gHum = el('g', { opacity: '0.26', stroke: '#0f172a', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+      const hxSit = -d.L_thigh, hySit = d.K.y;
+      // 坐姿大腿、小腿、脚、躯干、头
+      gHum.appendChild(el('path', {
+        d: `M ${sx(hxSit)} ${sy(hySit + 340)} L ${sx(hxSit)} ${sy(hySit)} L ${sx(0)} ${sy(hySit)} L ${sx(0)} ${sy(state.h_dock + 15)} L ${sx(115)} ${sy(state.h_dock + 15)}`,
+        'stroke-width': 22, stroke: '#94a3b8'
+      }));
+      gHum.appendChild(el('circle', { cx: sx(hxSit), cy: sy(hySit + 430), r: 52 * SCALE, fill: '#94a3b8', stroke: 'none' }));
+      svg.appendChild(gHum);
+    }
+
+    // 5. 膝关节 0°~140° 绿色生理安全扇区 & 右侧红色反折禁区
+    const rSec = 105;
+    // 0° 在正上方 (0, -rSec)，140° 在左下方
+    const rad140 = 140 * DEG;
+    const x140 = sx(d.K.x) - rSec * Math.sin(rad140);
+    const y140 = sy(d.K.y) - rSec * Math.cos(rad140);
+    svg.appendChild(el('path', {
+      d: `M ${sx(d.K.x)} ${sy(d.K.y)} L ${sx(d.K.x)} ${sy(d.K.y) - rSec} A ${rSec} ${rSec} 0 0 0 ${x140} ${y140} Z`,
+      fill: '#22c55e', opacity: '0.11', stroke: '#16a34a', 'stroke-width': 1, 'stroke-dasharray': '3 3'
+    }));
+    // 右侧红色反折禁区 (0°~90° 向右)
+    svg.appendChild(el('path', {
+      d: `M ${sx(d.K.x)} ${sy(d.K.y)} L ${sx(d.K.x)} ${sy(d.K.y) - rSec} A ${rSec} ${rSec} 0 0 1 ${sx(d.K.x) + rSec} ${sy(d.K.y)} Z`,
+      fill: '#ef4444', opacity: '0.10', stroke: '#dc2626', 'stroke-width': 1, 'stroke-dasharray': '3 3'
+    }));
+    // 0° 机械硬限位标线
+    svg.appendChild(el('line', {
+      x1: sx(d.K.x), y1: sy(d.K.y) - rSec - 12, x2: sx(d.K.x), y2: sy(d.K.y) - 18,
+      stroke: '#dc2626', 'stroke-width': 1.5
+    }));
+    svg.appendChild(el('text', {
+      x: sx(d.K.x) + 6, y: sy(d.K.y) - rSec - 2, fill: '#dc2626', 'font-size': 10.5, 'font-weight': 700
+    }, '0° 硬限位（严禁右转反折）'));
+
+    // 6. 护套截面轮廓（小腿 + 大腿）
+    const polyPts = arr => arr.map(p => `${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(' ');
+    const cuffFill = state.mode === 'rigid' ? 'rgba(220,38,38,0.16)' : 'rgba(26,102,214,0.14)';
+    const cuffStroke = state.mode === 'rigid' ? '#dc2626' : '#1a66d6';
+
+    svg.appendChild(el('polygon', { points: polyPts(d.sPoly), fill: cuffFill, stroke: cuffStroke, 'stroke-width': 1.6 }));
+    svg.appendChild(el('polygon', { points: polyPts(d.tPoly), fill: cuffFill, stroke: cuffStroke, 'stroke-width': 1.6 }));
+
+    // 7. 外骨骼连杆骨架（小腿杆、大腿杆、腰杆）
+    // 小腿连杆
+    svg.appendChild(el('line', {
+      x1: sx(d.A_base.x), y1: sy(d.A_base.y), x2: sx(d.K.x), y2: sy(d.K.y),
+      stroke: '#0f172a', 'stroke-width': 8, 'stroke-linecap': 'round'
+    }));
+    svg.appendChild(el('line', {
+      x1: sx(d.A_base.x), y1: sy(d.A_base.y), x2: sx(d.K.x), y2: sy(d.K.y),
+      stroke: '#38bdf8', 'stroke-width': 2.5, 'stroke-linecap': 'round'
+    }));
+    // 外踝参考点
+    svg.appendChild(el('circle', { cx: sx(d.A_ankle.x), cy: sy(d.A_ankle.y), r: 4, fill: '#f59e0b', stroke: '#0f172a', 'stroke-width': 1.2 }));
+
+    // 大腿连杆
+    svg.appendChild(el('line', {
+      x1: sx(d.K.x), y1: sy(d.K.y), x2: sx(d.Hip.x), y2: sy(d.Hip.y),
+      stroke: '#0f172a', 'stroke-width': 8, 'stroke-linecap': 'round'
+    }));
+    svg.appendChild(el('line', {
+      x1: sx(d.K.x), y1: sy(d.K.y), x2: sx(d.Hip.x), y2: sy(d.Hip.y),
+      stroke: '#1a66d6', 'stroke-width': 2.5, 'stroke-linecap': 'round'
+    }));
+
+    // 腰部支杆
+    svg.appendChild(el('line', {
+      x1: sx(d.Hip.x), y1: sy(d.Hip.y), x2: sx(d.WaistTop.x), y2: sy(d.WaistTop.y),
+      stroke: '#334155', 'stroke-width': 6, 'stroke-linecap': 'round'
+    }));
+    // 膝/髋扁平电机圆盘
+    svg.appendChild(el('circle', { cx: sx(d.K.x), cy: sy(d.K.y), r: state.R_m * SCALE, fill: '#ffffff', stroke: '#0f172a', 'stroke-width': 2.4 }));
+    svg.appendChild(el('circle', { cx: sx(d.K.x), cy: sy(d.K.y), r: 5, fill: '#1a66d6' }));
+
+    svg.appendChild(el('circle', { cx: sx(d.Hip.x), cy: sy(d.Hip.y), r: state.R_m * SCALE, fill: '#ffffff', stroke: '#0f172a', 'stroke-width': 2.4 }));
+    svg.appendChild(el('circle', { cx: sx(d.Hip.x), cy: sy(d.Hip.y), r: 5, fill: '#0284c7' }));
+
+    // 8. 护套干涉碰撞警示爆点
+    if (d.isClashed) {
+      const cx = sx(d.clashPt.x), cy = sy(d.clashPt.y);
+      const gClash = el('g', { class: 'clash-burst' });
+      gClash.appendChild(el('circle', { cx, cy, r: 16, fill: 'rgba(220,38,38,0.28)', stroke: '#dc2626', 'stroke-width': 2 }));
+      gClash.appendChild(el('circle', { cx, cy, r: 5, fill: '#dc2626' }));
+      svg.appendChild(gClash);
+      svg.appendChild(el('rect', { x: cx - 96, y: cy - 38, width: 192, height: 22, rx: 4, fill: '#dc2626' }));
+      svg.appendChild(el('text', {
+        x: cx, y: cy - 23, 'text-anchor': 'middle', fill: '#fff', 'font-size': 11, 'font-weight': 700
+      }, `护套干涉卡死！θ_clash = ${d.theta_clash.toFixed(1)}°`));
+    }
+
+    // 9. 虚线外接包络框与 4 条关键动态工程尺寸线
+    svg.appendChild(el('rect', {
+      x: sx(d.xMin), y: sy(d.yMax),
+      width: (d.xMax - d.xMin) * SCALE, height: d.yMax * SCALE,
+      fill: 'none', stroke: '#1a66d6', 'stroke-width': 1.2, 'stroke-dasharray': '5 4', opacity: '0.75'
+    }));
+
+    // 尺寸线①：垂直总高 H_fold（右侧）
+    const hxLine = Math.max(sx(d.xMax) + 34, sx(130));
+    svg.appendChild(el('line', { x1: hxLine, y1: sy(0), x2: hxLine, y2: sy(d.yMax), stroke: '#1a66d6', 'stroke-width': 1.5 }));
+    svg.appendChild(el('line', { x1: hxLine - 6, y1: sy(0), x2: hxLine + 6, y2: sy(0), stroke: '#1a66d6', 'stroke-width': 1.5 }));
+    svg.appendChild(el('line', { x1: hxLine - 6, y1: sy(d.yMax), x2: hxLine + 6, y2: sy(d.yMax), stroke: '#1a66d6', 'stroke-width': 1.5 }));
+    svg.appendChild(el('rect', { x: hxLine + 6, y: sy(d.yMax / 2) - 11, width: 126, height: 22, rx: 4, fill: '#e8f1fd', stroke: '#1a66d6' }));
+    svg.appendChild(el('text', {
+      x: hxLine + 69, y: sy(d.yMax / 2) + 4, 'text-anchor': 'middle',
+      fill: '#1a66d6', 'font-size': 11, 'font-weight': 700, 'font-family': 'var(--mono)'
+    }, `H_fold = ${d.H_fold.toFixed(0)}mm`));
+
+    // 尺寸线②：水平前后进深 D_fold（顶部）
+    const dyLine = Math.max(28, sy(d.yMax) - 24);
+    const depthOver = d.D_fold > state.D_dock;
+    const dColor = depthOver ? '#dc2626' : '#15803d';
+    svg.appendChild(el('line', { x1: sx(d.xMin), y1: dyLine, x2: sx(d.xMax), y2: dyLine, stroke: dColor, 'stroke-width': 1.6 }));
+    svg.appendChild(el('line', { x1: sx(d.xMin), y1: dyLine - 5, x2: sx(d.xMin), y2: dyLine + 5, stroke: dColor, 'stroke-width': 1.6 }));
+    svg.appendChild(el('line', { x1: sx(d.xMax), y1: dyLine - 5, x2: sx(d.xMax), y2: dyLine + 5, stroke: dColor, 'stroke-width': 1.6 }));
+    const dMidX = sx((d.xMin + d.xMax) / 2);
+    svg.appendChild(el('rect', { x: dMidX - 96, y: dyLine - 24, width: 192, height: 20, rx: 4, fill: depthOver ? '#fee2e2' : '#e6f6ec', stroke: dColor }));
+    svg.appendChild(el('text', {
+      x: dMidX, y: dyLine - 10, 'text-anchor': 'middle',
+      fill: dColor, 'font-size': 11, 'font-weight': 700, 'font-family': 'var(--mono)'
+    }, `D_fold = ${d.D_fold.toFixed(0)}mm (${depthOver ? '超底盘' : '≤400mm'})`));
+
+    // 尺寸线③：髋电机底部离底托间隙 h_clear
+    const hipBotY = d.Hip.y - state.R_m;
+    const clrColor = d.h_clear < 20 ? '#dc2626' : '#0284c7';
+    svg.appendChild(el('line', { x1: sx(d.Hip.x), y1: sy(state.h_dock), x2: sx(d.Hip.x), y2: sy(hipBotY), stroke: clrColor, 'stroke-width': 1.4, 'stroke-dasharray': '3 2' }));
+    svg.appendChild(el('text', {
+      x: sx(d.Hip.x) - 8, y: sy((state.h_dock + hipBotY) / 2) + 4, 'text-anchor': 'end',
+      fill: clrColor, 'font-size': 10.5, 'font-weight': 700, 'font-family': 'var(--mono)'
+    }, `h_clear=${d.h_clear.toFixed(0)}mm`));
+
+    // 尺寸线④：角度与杆长文字标注
+    svg.appendChild(el('text', {
+      x: sx(d.K.x) - 52, y: sy(d.K.y) - 18, 'text-anchor': 'end',
+      fill: '#15803d', 'font-size': 11, 'font-weight': 700, 'font-family': 'var(--mono)'
+    }, `θ_knee=${d.theta_eff.toFixed(1)}° | α=${d.alpha.toFixed(1)}°`));
+
+    svg.appendChild(el('text', {
+      x: sx(d.Hip.x / 2) - 14, y: sy((d.K.y + d.Hip.y) / 2) - 10, 'text-anchor': 'end',
+      fill: '#1e293b', 'font-size': 10.5, 'font-weight': 700, 'font-family': 'var(--mono)'
+    }, `L_thigh=${d.L_thigh.toFixed(0)}mm`));
+
+    svg.appendChild(el('text', {
+      x: sx(10), y: sy((d.A_ankle.y + d.K.y) / 2),
+      fill: '#1e293b', 'font-size': 10.5, 'font-weight': 700, 'font-family': 'var(--mono)'
+    }, `L_shin=${d.L_shin.toFixed(0)}mm`));
+
+    // 10. 倾覆力矩实时校验浮窗（可选）
+    if (state.showTorque) {
+      const safe = d.tau_tip < d.tau_resist;
+      svg.appendChild(el('rect', { x: 18, y: 18, width: 256, height: 54, rx: 8, fill: 'rgba(255,255,255,0.94)', stroke: safe ? '#15803d' : '#dc2626', 'stroke-width': 1.4 }));
+      svg.appendChild(el('text', { x: 28, y: 36, fill: '#0f172a', 'font-size': 11, 'font-weight': 700 }, '空载展开倾覆力矩校验（90°最不利）'));
+      svg.appendChild(el('text', { x: 28, y: 54, fill: safe ? '#15803d' : '#dc2626', 'font-size': 11, 'font-family': 'var(--mono)', 'font-weight': 700 },
+        `τ_倾覆=${d.tau_tip.toFixed(1)} N·m < 底座抗倾=${d.tau_resist.toFixed(1)} N·m ✓`));
+    }
+  }
+
+  // ===== 右侧仪表与公式渲染 =====
+  function renderPanel(d) {
+    // 同步滑块数值显示
+    $('valKnee').textContent = `${d.theta_eff.toFixed(1)}°`;
+    $('valHip').textContent = `${d.hip_eff.toFixed(1)}°`;
+    $('valH').textContent = `${state.H} mm`;
+    $('valDock').textContent = `${state.h_dock} mm`;
+    $('valRm').textContent = `${state.R_m} mm`;
+    $('valRt').textContent = `${state.r_t} mm`;
+    $('valRs').textContent = `${state.r_s} mm`;
+    $('valDcuff').textContent = `${state.d_cuff} mm`;
+
+    if (state.linkZ) slHip.value = d.hip_eff.toFixed(1);
+
+    // GB/T 10000 派生数据
+    $('gbHip').textContent = `${d.H_hip.toFixed(0)} mm`;
+    $('gbKnee').textContent = `${d.H_knee.toFixed(0)} mm`;
+    $('gbAnkle').textContent = `${d.H_ankle.toFixed(0)} mm`;
+    $('gbThigh').textContent = `${d.L_thigh.toFixed(0)} mm`;
+    $('gbShin').textContent = `${d.L_shin.toFixed(0)} mm`;
+
+    // 4 个 KPI 卡片
+    $('kpiHeight').textContent = `${d.H_fold.toFixed(0)} mm`;
+    const hDiff = d.H_fold - 450;
+    $('kpiHeightSt').textContent = hDiff <= 60 ? `与 450mm 床沿齐平 (${hDiff >= 0 ? '+' : ''}${hDiff.toFixed(0)}mm)` : `高于床沿 +${hDiff.toFixed(0)}mm`;
+    $('kpiHeightSt').className = `kpi-status ${hDiff <= 60 ? 'st-ok' : 'st-warn'}`;
+
+    $('kpiDepth').textContent = `${d.D_fold.toFixed(0)} mm`;
+    const dOk = d.D_fold <= state.D_dock;
+    $('kpiDepthSt').textContent = dOk ? `完全落入 400mm 底盘内` : `超出 400mm 底盘 +${(d.D_fold - state.D_dock).toFixed(0)}mm`;
+    $('kpiDepthSt').className = `kpi-status ${dOk ? 'st-ok' : 'st-danger'}`;
+
+    $('kpiAngle').textContent = `${d.alpha.toFixed(1)}°`;
+    if (d.isClashed) {
+      $('kpiAngleSt').textContent = `干涉卡死！极限 θ=${d.theta_clash.toFixed(1)}°`;
+      $('kpiAngleSt').className = 'kpi-status st-danger';
+    } else {
+      $('kpiAngleSt').textContent = `无干涉（碰撞角 ${d.theta_clash.toFixed(1)}°）`;
+      $('kpiAngleSt').className = 'kpi-status st-ok';
+    }
+
+    $('kpiClear').textContent = `${d.h_clear.toFixed(0)} mm`;
+    $('kpiClearSt').textContent = d.h_clear >= 30 ? '离底托安全，不撞地' : (d.h_clear >= 0 ? '间隙偏小，注意防碰' : '已触地干涉！');
+    $('kpiClearSt').className = `kpi-status ${d.h_clear >= 30 ? 'st-ok' : (d.h_clear >= 0 ? 'st-warn' : 'st-danger')}`;
+
+    // 实时公式推导列表
+    $('formulaList').innerHTML = `
+      <div class="formula-item">
+        <div class="f-head"><span>1. 大小腿杆长推导</span><span class="tag tag-gb">国标/生物力学</span></div>
+        <div class="f-math">L_thigh = (0.515 - 0.268) × ${d.H} = <b>${d.L_thigh.toFixed(1)} mm</b></div>
+        <div class="f-math">L_shin  = (0.268 - 0.043) × ${d.H} = <b>${d.L_shin.toFixed(1)} mm</b></div>
+      </div>
+      <div class="formula-item ${d.isClashed ? 'f-danger' : 'f-ok'}">
+        <div class="f-head"><span>2. 折叠夹角 α 与护套干涉角解析</span><span class="tag tag-calc">实时推导</span></div>
+        <div class="f-math">α = 180° - θ_knee = 180° - ${d.theta_eff.toFixed(1)}° = <b>${d.alpha.toFixed(1)}°</b></div>
+        <div class="f-math">干涉条件: ${state.d_cuff}·sinα - ${state.r_t}·cosα = ${state.r_s} ⇒ θ_clash = <b>${d.theta_clash.toFixed(1)}°</b></div>
+      </div>
+      <div class="formula-item">
+        <div class="f-head"><span>3. 折叠高度极限 H_fold</span><span class="tag tag-struct">结构取值</span></div>
+        <div class="f-math">膝顶高 = h_dock(${state.h_dock}) + H_knee(${d.H_knee.toFixed(0)}) + R_m(${state.R_m}) = <b>${(state.h_dock + d.H_knee + state.R_m).toFixed(0)} mm</b></div>
+        <div class="f-math">当前整机最高外包络 H_fold = <b>${d.H_fold.toFixed(0)} mm</b></div>
+      </div>
+      <div class="formula-item">
+        <div class="f-head"><span>4. 髋点下沉 Δy 与离底托间隙</span><span class="tag tag-calc">实时推导</span></div>
+        <div class="f-math">Δy = L_thigh·cosα = ${d.L_thigh.toFixed(0)} × cos(${d.alpha.toFixed(1)}°) = <b>${d.delta_y.toFixed(1)} mm</b></div>
+        <div class="f-math">h_clear = y_K(${d.K.y.toFixed(0)}) - Δy(${d.delta_y.toFixed(0)}) - R_m(${state.R_m}) - h_dock(${state.h_dock}) = <b>${d.h_clear.toFixed(1)} mm</b></div>
+      </div>
+      <div class="formula-item">
+        <div class="f-head"><span>5. 前后进深水平投影 D_fold</span><span class="tag tag-calc">实时推导</span></div>
+        <div class="f-math">Δx = L_thigh·sinα = ${d.L_thigh.toFixed(0)} × sin(${d.alpha.toFixed(1)}°) = <b>${d.delta_x.toFixed(1)} mm</b></div>
+        <div class="f-math">含腰段折起与前后壳厚总进深 D_fold = <b>${d.D_fold.toFixed(0)} mm</b></div>
+      </div>
+    `;
+  }
+
+  function updateAll() {
+    const d = compute();
+    renderSVG(d);
+    renderPanel(d);
+  }
+
+  // ===== 平滑姿态动画 =====
+  function animateTo(targetKnee, targetHip, duration = 650) {
+    if (state.tween) cancelAnimationFrame(state.tween);
+    const startK = state.theta_knee;
+    const startH = state.theta_hip;
+    const t0 = performance.now();
+    const step = now => {
+      const p = Math.min(1, (now - t0) / duration);
+      const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+      state.theta_knee = startK + (targetKnee - startK) * ease;
+      state.theta_hip = startH + (targetHip - startH) * ease;
+      slKnee.value = state.theta_knee;
+      slHip.value = state.theta_hip;
+      updateAll();
+      if (p < 1) state.tween = requestAnimationFrame(step);
+      else state.tween = null;
+    };
+    state.tween = requestAnimationFrame(step);
+  }
+
+  // ===== 完整折叠循环动画 =====
+  const cyclePoses = [
+    { k: 0, h: 0 },
+    { k: 20, h: 20 },
+    { k: 90, h: 90 },
+    { k: 140, h: 125 }
+  ];
+  let cycleIdx = 0;
+  let cycleTimer = null;
+
+  function stopPlay() {
+    state.playing = false;
+    clearTimeout(cycleTimer);
+    $('btnPlay').textContent = '▶ 播放完整折叠循环';
+    $('btnPlay').classList.remove('playing');
+  }
+
+  function runCycle() {
+    if (!state.playing) return;
+    const p = cyclePoses[cycleIdx];
+    animateTo(p.k, p.h, 850);
+    cycleIdx = (cycleIdx + 1) % cyclePoses.length;
+    cycleTimer = setTimeout(runCycle, 1500);
+  }
+
+  // ===== 事件绑定 =====
+  $('modeOpen').addEventListener('click', () => {
+    state.mode = 'open';
+    state.r_t = 18; state.r_s = 18;
+    slRt.value = 18; slRs.value = 18;
+    $('modeOpen').classList.add('active');
+    $('modeRigid').classList.remove('active', 'danger-mode');
+    updateAll();
+  });
+
+  $('modeRigid').addEventListener('click', () => {
+    state.mode = 'rigid';
+    state.r_t = 95; state.r_s = 70;
+    slRt.value = 95; slRs.value = 70;
+    $('modeRigid').classList.add('active', 'danger-mode');
+    $('modeOpen').classList.remove('active');
+    updateAll();
+  });
+
+  document.querySelectorAll('.pose-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      stopPlay();
+      document.querySelectorAll('.pose-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const map = { stand: [0, 0], wait: [20, 20], sit: [90, 90], fold: [140, 125] };
+      const [k, h] = map[btn.dataset.pose];
+      animateTo(k, h, 600);
+    });
+  });
+
+  $('btnPlay').addEventListener('click', () => {
+    if (state.playing) {
+      stopPlay();
+    } else {
+      state.playing = true;
+      $('btnPlay').textContent = '⏸ 暂停循环';
+      $('btnPlay').classList.add('playing');
+      cycleIdx = 0;
+      runCycle();
+    }
+  });
+
+  document.querySelectorAll('.preset-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.H = Number(btn.dataset.h);
+      slH.value = state.H;
+      updateAll();
+    });
+  });
+
+  slH.addEventListener('input', e => {
+    state.H = Number(e.target.value);
+    document.querySelectorAll('.preset-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.h) === state.H));
+    updateAll();
+  });
+  slKnee.addEventListener('input', e => { stopPlay(); state.theta_knee = Number(e.target.value); updateAll(); });
+  slHip.addEventListener('input', e => { stopPlay(); state.linkZ = false; $('chkLinkZ').checked = false; state.theta_hip = Number(e.target.value); updateAll(); });
+  slDock.addEventListener('input', e => { state.h_dock = Number(e.target.value); updateAll(); });
+  slRm.addEventListener('input', e => { state.R_m = Number(e.target.value); updateAll(); });
+  slRt.addEventListener('input', e => { state.r_t = Number(e.target.value); updateAll(); });
+  slRs.addEventListener('input', e => { state.r_s = Number(e.target.value); updateAll(); });
+  slDcuff.addEventListener('input', e => { state.d_cuff = Number(e.target.value); updateAll(); });
+
+  $('chkHuman').addEventListener('change', e => { state.showHuman = e.target.checked; updateAll(); });
+  $('chkTorque').addEventListener('change', e => { state.showTorque = e.target.checked; updateAll(); });
+  $('chkLinkZ').addEventListener('change', e => { state.linkZ = e.target.checked; updateAll(); });
+
+  // 初始化渲染
+  updateAll();
+})();
+</script>
+</body>
+</html>
