@@ -1,0 +1,29 @@
+# Blender 自动备份与临时文件
+*.blend[0-9]*
+*.blend@
+*.bphys
+blendcache_*/
+
+# 渲染成片与大体积图片序列（走网盘或本地，严禁进 Git）
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.exr
+*.hdr
+renders/
+preview_videos/
+
+# Python 逆解算运行缓存
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# 操作系统与编辑器垃圾文件
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
